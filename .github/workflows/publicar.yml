@@ -1,0 +1,56 @@
+# Publica la pagina de Kuska en GitHub Pages.
+# Toma el ZIP adjunto al ultimo "Release", lo descomprime y lo publica.
+name: Publicar sitio
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Descargar el ZIP del ultimo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p z
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir z
+          ls -la z
+
+      - name: Descomprimir y preparar el sitio
+        run: |
+          set -e
+          mkdir -p x
+          for f in z/*.zip; do unzip -q -o "$f" -d x; done
+          if [ -f x/Kuska/sitio/index.html ]; then R=x/Kuska/sitio
+          elif [ -f x/sitio/index.html ]; then R=x/sitio
+          elif [ -f x/index.html ]; then R=x
+          else R=$(dirname "$(find x -name index.html | awk '{print length($0) " " $0}' | sort -n | head -1 | cut -d' ' -f2-)")
+          fi
+          echo "Carpeta del sitio: $R"
+          mv "$R" _site
+          OWNER=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
+          grep -rl 'USUARIO.github.io' _site --include=*.html --include=*.md | xargs -r sed -i "s#USUARIO.github.io#$OWNER.github.io#g"
+          du -sh _site
+          ls _site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
