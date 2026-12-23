@@ -1,0 +1,55 @@
+# Copia el sitio del ultimo "Release" a la rama "sitio".
+# Cloudflare Pages publica esa rama en somoskuska.com.
+name: Preparar rama para Cloudflare
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rama-sitio
+  cancel-in-progress: true
+
+jobs:
+  rama:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el ZIP del ultimo release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p z
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir z
+          ls -la z
+
+      - name: Preparar el sitio
+        run: |
+          set -e
+          mkdir -p x
+          for f in z/*.zip; do unzip -q -o "$f" -d x; done
+          if [ -f x/Kuska/sitio/index.html ]; then R=x/Kuska/sitio
+          elif [ -f x/sitio/index.html ]; then R=x/sitio
+          elif [ -f x/index.html ]; then R=x
+          else R=$(dirname "$(find x -name index.html | awk '{print length($0) " " $0}' | sort -n | head -1 | cut -d' ' -f2-)")
+          fi
+          echo "Carpeta del sitio: $R"
+          mv "$R" sitio
+          DOMINIO="somoskuska.com"
+          OWNER=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')
+          grep -rlE "(USUARIO|$OWNER)\.github\.io/kuska" sitio --include=*.html --include=*.md | xargs -r sed -i -E "s#(USUARIO|$OWNER)\.github\.io/kuska#$DOMINIO#g"
+          du -sh sitio
+
+      - name: Subir a la rama sitio
+        run: |
+          set -e
+          cd sitio
+          git init -q -b sitio
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Sitio ${{ github.event.release.tag_name || 'manual' }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" sitio
